@@ -87,6 +87,7 @@ export type PlaybackMethod =
   | 'direct_dash'
   | 'html5_mp4'
   | 'youtube_embed'
+  | 'youtube_trailer'
   | 'official_web'
   | 'app_deep_link';
 

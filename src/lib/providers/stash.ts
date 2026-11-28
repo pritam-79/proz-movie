@@ -1,5 +1,5 @@
 /**
- * PROZ MOVIE v0.09.02 — Repaired Stash GraphQL Server Adapter & Expanded Tube Hub
+ * PROZ MOVIE v0.09.04 — Repaired Stash GraphQL Server Adapter & Expanded Tube Hub
  * Fixes:
  *  - Auto-normalizes GraphQL endpoint (/graphql appended automatically when needed)
  *  - Replaces all empty stub methods with real GraphQL queries (findScenes, findPerformers, findStudios, findGalleries, findTags)
@@ -67,7 +67,7 @@ export const DEFAULT_STASH_SERVERS: StashServerConfig[] = (() => {
       syncSchedule: 'hourly',
       isEnabled: true,
       libraryIdentifier: 'vault-backend-env',
-      version: 'v0.09.02',
+      version: 'v0.09.04',
       sceneCount: 0,
       performerCount: 0,
       studioCount: 0,
@@ -100,7 +100,7 @@ export class StashProviderAdapter {
         syncSchedule: 'hourly',
         isEnabled: true,
         libraryIdentifier: 'vault-backend-env',
-        version: this.lastHealthCache?.res.version || 'v0.09.02',
+        version: this.lastHealthCache?.res.version || 'v0.09.04',
         sceneCount: 0,
         performerCount: 0,
         studioCount: 0,

@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Film, Tv, Image as ImageIcon, Settings } from 'lucide-react';
+import { Home, Film, Radio, Image as ImageIcon, ShieldAlert } from 'lucide-react';
 
 export const MobileBottomNav: React.FC = () => {
   const pathname = usePathname();
@@ -11,9 +11,9 @@ export const MobileBottomNav: React.FC = () => {
   const navItems = [
     { label: 'Home', href: '/', icon: Home },
     { label: 'Movies', href: '/movies', icon: Film },
-    { label: 'Channels', href: '/channels', icon: Tv },
-    { label: 'Gallery', href: '/library', icon: ImageIcon },
-    { label: 'Settings', href: '/settings', icon: Settings },
+    { label: 'Live TV', href: '/live', icon: Radio },
+    { label: 'Galleries', href: '/library', icon: ImageIcon },
+    { label: '18+ Zone', href: '/restricted', icon: ShieldAlert },
   ];
 
   if (pathname.startsWith('/watch')) {
@@ -21,7 +21,10 @@ export const MobileBottomNav: React.FC = () => {
   }
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 cinema-nav border-t border-proz-border/50 border-b-0 shadow-[0_-8px_32px_rgba(0,0,0,0.4)] pb-[env(safe-area-inset-bottom)]">
+    <nav
+      aria-label="Mobile Navigation"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 cinema-nav border-t border-proz-border/50 border-b-0 shadow-[0_-8px_32px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)]"
+    >
       <div className="grid grid-cols-5 h-16 max-w-lg mx-auto items-center px-1">
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -32,7 +35,7 @@ export const MobileBottomNav: React.FC = () => {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1.5 transition-all duration-200 relative ${
+              className={`min-h-[44px] flex flex-col items-center justify-center py-1 transition-all duration-200 relative ${
                 isActive ? 'text-proz-purple font-bold' : 'text-proz-grey hover:text-proz-white'
               }`}
             >
@@ -47,12 +50,12 @@ export const MobileBottomNav: React.FC = () => {
                   }`}
                 />
               </div>
-              <span className="text-[10px] mt-0.5 tracking-tight">{item.label}</span>
+              <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-full px-0.5">{item.label}</span>
             </Link>
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 };
 

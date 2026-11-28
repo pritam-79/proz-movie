@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PROZ MOVIE v0.09.02 — Redesigned Obsidian Onyx & Ember Crimson Design System (Dark + Light) */
+/* PROZ MOVIE v0.09.04 — Obsidian Onyx & Ember Crimson Design System (Dark + Light) */
 
 :root,
 html.dark {
@@ -50,8 +50,22 @@ body {
   color: rgb(var(--proz-ink));
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   overflow-x: hidden;
-  min-height: 100vh;
+  min-height: 100dvh;
   transition: background-color 0.25s ease, color 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-touch-target {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 html.light body .text-white:not(.keep-white),

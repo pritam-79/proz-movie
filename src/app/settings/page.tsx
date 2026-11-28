@@ -209,7 +209,7 @@ export default function SettingsAndDiagnosticsPage() {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-proz-purple/15 border border-proz-purple/30 text-proz-purple text-xs font-bold">
               <Sliders className="w-3.5 h-3.5" />
-              <span>PROZ v0.09.02 Control Center</span>
+              <span>PROZ v0.09.04 Control Center</span>
             </div>
             <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-proz-white">
               Settings, Appearance &amp; System Diagnostics
@@ -513,7 +513,7 @@ export default function SettingsAndDiagnosticsPage() {
                   href="/updates"
                   className="ml-auto px-3.5 py-2 rounded-xl text-xs font-bold text-proz-cyan hover:underline flex items-center gap-1"
                 >
-                  <span>v0.09.02 Changelog</span>
+                  <span>v0.09.04 Changelog</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </Link>
               </div>

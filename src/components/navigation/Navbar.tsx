@@ -53,10 +53,10 @@ export const Navbar: React.FC = () => {
   return (
     <>
       <header
-        className={`fixed top-0 left-0 right-0 z-50 h-14 sm:h-16 flex items-center transition-all duration-300 ${
+        className={`fixed top-0 left-0 right-0 z-40 pt-[env(safe-area-inset-top)] min-h-[calc(3.5rem+env(safe-area-inset-top))] sm:min-h-[calc(4rem+env(safe-area-inset-top))] flex items-center transition-all duration-300 ${
           isScrolled
             ? 'cinema-nav shadow-2xl'
-            : 'bg-proz-midnight/85 backdrop-blur-xl border-b border-proz-border/35'
+            : 'bg-proz-midnight/90 backdrop-blur-xl border-b border-proz-border/40'
         }`}
       >
         <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
@@ -65,7 +65,7 @@ export const Navbar: React.FC = () => {
             <Logo variant="main" size="sm" />
 
             <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1">
-              {brandConfig.navigation.mainNav.slice(0, 8).map((item) => {
+              {brandConfig.navigation.mainNav.slice(0, 6).map((item) => {
                 const isActive = pathname === item.href;
                 const isRestricted = item.href === '/restricted';
 
@@ -288,7 +288,7 @@ export const Navbar: React.FC = () => {
 
         {/* Mobile Drawer */}
         {isMobileMenuOpen && (
-          <div className="lg:hidden fixed top-14 sm:top-16 left-0 right-0 max-h-[80vh] overflow-y-auto bg-proz-midnight/98 backdrop-blur-2xl border-b border-proz-border/50 px-4 pt-3 pb-6 space-y-1.5 shadow-2xl">
+          <div className="lg:hidden fixed top-[calc(3.5rem+env(safe-area-inset-top))] sm:top-[calc(4rem+env(safe-area-inset-top))] left-0 right-0 max-h-[calc(100dvh-4.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto bg-proz-midnight/98 backdrop-blur-2xl border-b border-proz-border/50 px-4 pt-3 pb-24 space-y-1.5 shadow-2xl z-40">
             {brandConfig.navigation.mainNav.map((item) => (
               <Link
                 key={item.href}

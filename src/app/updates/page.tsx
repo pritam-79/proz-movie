@@ -26,6 +26,24 @@ import { brandConfig } from '@/config/brand.config';
 export default function UpdatesPage() {
   const features = [
     {
+      title: "v0.09.04 Complete Repair: Mobile Safe-Areas, Live TV Shaka 1002 & In-Player Quality",
+      desc: "Non-overlapping fixed/bottom navigation with notch safe-area support, automatic HLS .m3u8 CORS proxy recovery in Stream Proxy + 14s timeout, and in-player Auto/360p–2160p controls.",
+      icon: Zap,
+      color: "text-emerald-400"
+    },
+    {
+      title: "v0.09.04 Performers Rebuild, Adult-Only Scenes, 10-Category Galleries & AI Adult Videos",
+      desc: "Removed mainstream personalities (Bhuvan Bam, Zakir Khan, Arjun Rampal, Priyamani) and Unknown typos, fixed performer profiles, removed 70k+/10,000 fake counts, separated 10 Gallery categories & added AI Adult Videos tab.",
+      icon: Sparkles,
+      color: "text-proz-purple"
+    },
+    {
+      title: "v0.09.04 Repaired Drama/Anime Posters & Explicit Trailer Separation",
+      desc: "Fixed broken TV/Drama/Anime artwork via TVmaze, AniList & Wikipedia REST and separated trailers from unavailable full episodes cleanly.",
+      icon: Film,
+      color: "text-proz-cyan"
+    },
+    {
       title: "v0.09.03 Strict Visual Classification & Illustrated Comics Separation",
       desc: "Independent Hentai Anime (2D), 3D CGI Animation, 3D VR Experiences & Illustrated Comics tabs — Savita Bhabhi comics separated cleanly from Hentai & 3D CGI.",
       icon: Sparkles,

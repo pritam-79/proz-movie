@@ -34,7 +34,7 @@ export async function GET() {
       success: true,
       checkedAt: new Date().toISOString(),
       latencyMs: Date.now() - start,
-      version: '0.09.03',
+      version: '0.09.04',
       systemHealth: cineTest.success ? 'healthy' : 'degraded',
       providers: getProviderMetadataRegistry(),
       services: {

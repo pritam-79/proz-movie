@@ -22,6 +22,8 @@ export default function LiveTvPage() {
   const [iptvStreams, setIptvStreams] = useState<any[]>([]);
   const [loadingStreams, setLoadingStreams] = useState(true);
   const [selectedLiveStream, setSelectedLiveStream] = useState<any | null>(null);
+  const [failedStreamIds, setFailedStreamIds] = useState<string[]>([]);
+  const [liveErrorBanner, setLiveErrorBanner] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [countryFilter, setCountryFilter] = useState('All');
@@ -50,6 +52,7 @@ export default function LiveTvPage() {
   }, []);
 
   const selectLiveChannel = (ch: any) => {
+    setLiveErrorBanner(null);
     setSelectedLiveStream(ch);
     setRecentStreams((prev) => {
       const next = [ch, ...prev.filter((x) => x.id !== ch.id)].slice(0, 8);
@@ -58,6 +61,19 @@ export default function LiveTvPage() {
       } catch {}
       return next;
     });
+  };
+
+  const switchToNextWorkingChannel = (failedId?: string) => {
+    const updatedFailed = failedId
+      ? Array.from(new Set([...failedStreamIds, failedId]))
+      : failedStreamIds;
+    if (failedId) setFailedStreamIds(updatedFailed);
+    const nextCandidate = iptvStreams.find((s) => !updatedFailed.includes(s.id) && s.id !== failedId);
+    if (nextCandidate) {
+      selectLiveChannel(nextCandidate);
+    } else {
+      setLiveErrorBanner('All currently listed public HLS feeds returned errors or timeouts. Try filtering below.');
+    }
   };
 
   const availableCountries = useMemo(() => {
@@ -163,9 +179,18 @@ export default function LiveTvPage() {
 
         {/* Live HLS Player Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 space-y-3">
             {playerContent ? (
-              <VideoPlayer content={playerContent} />
+              <VideoPlayer
+                content={playerContent}
+                onStreamError={(msg) => {
+                  const id = selectedLiveStream?.id;
+                  if (id && !failedStreamIds.includes(id)) {
+                    setFailedStreamIds((prev) => [...prev, id]);
+                  }
+                  setLiveErrorBanner(`${selectedLiveStream?.title || 'Channel'}: ${msg}`);
+                }}
+              />
             ) : (
               <div className="aspect-video rounded-2xl cinema-card flex flex-col items-center justify-center p-6 text-center space-y-3">
                 <RefreshCw className={`w-8 h-8 text-proz-purple ${loadingStreams ? 'animate-spin' : ''}`} />
@@ -174,6 +199,17 @@ export default function LiveTvPage() {
                     ? 'Connecting to live HLS broadcast feeds...'
                     : 'Select a live channel on the right to start HLS playback.'}
                 </p>
+              </div>
+            )}
+            {liveErrorBanner && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+                <span className="truncate flex-1">{liveErrorBanner}</span>
+                <button
+                  onClick={() => switchToNextWorkingChannel(selectedLiveStream?.id)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0 hover:bg-amber-400 transition"
+                >
+                  Next Working Channel
+                </button>
               </div>
             )}
           </div>
@@ -254,8 +290,15 @@ export default function LiveTvPage() {
                         {ch.genres?.join(', ') || 'Free-to-Air HLS'}
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 text-[9px] font-bold shrink-0 flex items-center gap-1">
-                      <Play className="w-2.5 h-2.5 fill-current" /> LIVE
+                    <span
+                      className={`px-2 py-0.5 rounded text-[9px] font-bold shrink-0 flex items-center gap-1 ${
+                        failedStreamIds.includes(ch.id)
+                          ? 'bg-zinc-700/60 text-zinc-400'
+                          : 'bg-rose-500/20 text-rose-400'
+                      }`}
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current" />{' '}
+                      {failedStreamIds.includes(ch.id) ? 'OFFLINE' : 'LIVE'}
                     </span>
                   </button>
                 );

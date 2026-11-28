@@ -175,6 +175,47 @@ export async function GET(req: NextRequest) {
     }
 
     const upstream = await fetchUpstreamWithRetry(target.href, 'GET', reqHeaders);
+    const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
+    const isHlsManifest =
+      target.pathname.toLowerCase().endsWith('.m3u8') ||
+      upstreamType.includes('mpegurl') ||
+      upstreamType.includes('x-mpegurl');
+
+    if (upstream.ok && isHlsManifest) {
+      const baseOriginUrl = upstream.url || target.href;
+      const rewriteUri = (raw: string) => {
+        try {
+          const abs = new URL(raw.trim(), baseOriginUrl).href;
+          return `/api/library/stream-proxy?url=${encodeURIComponent(abs)}`;
+        } catch {
+          return raw;
+        }
+      };
+
+      const rawPlaylist = await upstream.text();
+      const rewritten = rawPlaylist
+        .split(/\r?\n/)
+        .map((line) => {
+          const trimmed = line.trim();
+          if (!trimmed) return line;
+          if (trimmed.startsWith('#')) {
+            return line.replace(/URI="([^"]+)"/gi, (_, uri) => `URI="${rewriteUri(uri)}"`);
+          }
+          return rewriteUri(trimmed);
+        })
+        .join('\n');
+
+      const playlistHeaders = new Headers();
+      playlistHeaders.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      playlistHeaders.set('Access-Control-Allow-Origin', '*');
+      playlistHeaders.set('Access-Control-Expose-Headers', 'Content-Length, Content-Type');
+      playlistHeaders.set('Cache-Control', 'no-store');
+      return new NextResponse(rewritten, {
+        status: 200,
+        headers: playlistHeaders,
+      });
+    }
+
     return new NextResponse(upstream.body, {
       status: upstream.status,
       headers: makeResponseHeaders(target, upstream),

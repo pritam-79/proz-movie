@@ -1,6 +1,6 @@
 {
   "name": "proz-movie",
-  "version": "0.09.03",
+  "version": "0.09.04",
   "private": true,
   "scripts": {
     "dev": "next dev",

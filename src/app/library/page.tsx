@@ -29,10 +29,16 @@ import StashDbPanel from '@/components/stash/StashDbPanel';
 
 const GALLERY_CATEGORIES = [
   'All',
-  'Portrait Sets',
-  'Scene Stills',
-  'Hentai & Anime CG',
-  'VR & 3D Stills',
+  'Adult Female Photography',
+  'Adult Male Photography',
+  'AI-Generated Female Characters',
+  'AI-Generated Male Characters',
+  'Hentai Illustrations',
+  '3D CGI Characters',
+  '3D CGI Artwork',
+  'VR180 & VR360 Images',
+  'Studio Photo Collections',
+  'Individual Photo Collections',
 ];
 
 function imgFallback(e: React.SyntheticEvent<HTMLImageElement>, rawSrc?: string) {

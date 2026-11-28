@@ -4,6 +4,24 @@ All notable changes to the PROZ Entertainment OTT & Stash platform are documente
 
 ---
 
+## [0.09.04] — 2026-11-29
+
+### Screenshot-Verified Complete Repair, Mobile Safe-Area Redesign, Live TV Shaka 1002 Proxy Recovery, Performers/Galleries/VR/Poster Repairs
+- **Mobile & Overlay Safe-Area Redesign (`AppChrome.tsx`, `Navbar.tsx`, `MobileBottomNav.tsx`, `InAppUpdater.tsx`, `globals.css`):**
+  - Enforced `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` clearance, non-overlapping z-index stacking (`z-30` banner, `z-40` chrome/nav, `z-50` dropdowns/controls, `z-[60]` modals), and `>=44px` mobile touch targets across Home/Movies/Live TV/Galleries/18+ Zone.
+- **Live TV Shaka Error 1002 Proxy Recovery & In-Player Quality Menu (`stream-proxy/route.ts`, `VideoPlayer.tsx`, `/live`):**
+  - Added full HLS `.m3u8` playlist rewriting in `/api/library/stream-proxy`, automatic Shaka network/CORS 1002 fallback through the CORS proxy, 14-second load timeouts, offline stream markers, and one-tap **Next Working Channel** switching.
+  - Added responsive mobile & desktop in-player quality selector (`Auto`, `360p`–`2160p` matching actual source variants and synced with `/settings`).
+- **Adult-Only Movies & Verified Performers Rebuild (`stashService.ts`, `/restricted`):**
+  - Strictly excluded mainstream/web-series cast and `Unknown`/`Drama` garbage strings (`Bhuvan Bam`, `Zakir Khan`, `Arjun Rampal`, `Priyamani`, etc.), repaired `perf-*` performer profile lookup (`Performer profile not found`), separated `getAdultOnlyScenes()` from web dramas, and removed fake `70k+` / `10,000` UI counts.
+- **10-Category Photo Galleries, AI Adult Videos Tab & Expanded Tube Hub:**
+  - Reorganized Photo Galleries across all 10 categories (`Adult Female Photography`, `Adult Male Photography`, `AI-Generated Female Characters`, `AI-Generated Male Characters`, `Hentai Illustrations`, `3D CGI Characters`, `3D CGI Artwork`, `VR180 & VR360 Images`, `Studio Photo Collections`, `Individual Photo Collections`) with image-signature deduplication and TTL caching; added `AI Adult Videos` directly to `/restricted` navigation; expanded Tube Hub to 40 verified portals.
+- **Repaired Drama/Anime Posters & Explicit Trailer Separation:**
+  - Audited and repaired all broken HTTP 404 poster & backdrop URLs via TVmaze, AniList, and Wikipedia REST, added `onError` guards in `title/[id]`, and ensured unavailable commercial episodes display **`Full Episode Currently Unavailable`** instead of auto-playing trailers.
+- **Synchronized `v0.09.04` (`versionCode = 13`) across Web, PWA, Settings, Diagnostics, and signed Android APK.**
+
+---
+
 ## [0.09.03] — 2026-11-29
 
 ### Strict Visual Content Classification, AI Adult Videos Section, Genuine Photo Galleries, Player Duration & Scroll-Lock Fixes, Auth & Profile Crop

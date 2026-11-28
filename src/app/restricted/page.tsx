@@ -63,6 +63,7 @@ type RestrictedTab =
   | 'tubes'
   | 'vr'
   | 'hentai'
+  | 'ai_videos'
   | 'galleries'
   | 'stashdb'
   | 'recommendations';
@@ -711,8 +712,9 @@ function RestrictedContent() {
     { id: 'studios', label: 'Studios', icon: Building, count: studios.length },
     { id: 'performers', label: 'Performers', icon: Users, count: performers.length },
     { id: 'tubes', label: 'Tube Hub', icon: Globe, count: safeTubes.length },
-    { id: 'vr', label: '3D VR & Interactive', icon: Glasses, count: vrTotalCount || vrItems.length },
-    { id: 'hentai', label: 'Hentai & 3D', icon: Sparkles, count: hentaiTotalCount || hentaiItems.length },
+    { id: 'vr', label: '3D VR & Interactive', icon: Glasses, count: vrItems.length },
+    { id: 'hentai', label: 'Hentai & 3D', icon: Sparkles, count: hentaiItems.length },
+    { id: 'ai_videos', label: 'AI Adult Videos', icon: Flame },
     { id: 'galleries', label: 'Photo Galleries', icon: ImageIcon, count: galleries.length },
     { id: 'stashdb', label: 'StashDB Catalogue', icon: Database },
     { id: 'recommendations', label: 'Recommended', icon: Compass },
@@ -1155,7 +1157,10 @@ function RestrictedContent() {
                           </div>
                           <p className="text-[11px] text-slate-400 truncate">
                             {scene.studio?.name || 'Stash Vault'} •{' '}
-                            {(scene.performers || []).map((p) => p.name).join(', ') || 'Adult Feature'}
+                            {(scene.performers || []).filter((p) => p.name && !/^unkn/i.test(p.name)).map((p) => p.name).join(', ') ||
+                              (scene.files?.[0]?.duration
+                                ? `${Math.max(1, Math.round(scene.files[0].duration / 60))}m Full HD`
+                                : 'Adult Movie / Scene')}
                           </p>
                         </div>
                       </div>
@@ -1360,7 +1365,7 @@ function RestrictedContent() {
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
-                  { id: 'FEMALE', label: 'Female Stars (70k+)' },
+                  { id: 'FEMALE', label: 'Female Stars' },
                   { id: 'MALE', label: 'Male Performers' },
                   { id: 'TRANSGENDER_FEMALE', label: 'Trans Performers' },
                   { id: 'ALL', label: 'All Genders' },
@@ -1472,7 +1477,7 @@ function RestrictedContent() {
               <div>
                 <h2 className="text-xl font-black text-white flex items-center gap-2">
                   <Glasses className="w-5 h-5 text-cyan-400" />
-                  <span>3D VR &amp; Interactive Experiences ({(vrTotalCount || filteredVr.length).toLocaleString()})</span>
+                  <span>3D VR &amp; Interactive Experiences ({vrItems.length})</span>
                 </h2>
                 <p className="text-xs text-slate-400">
                   Real Stereoscopic 180° VR, 360° VR &amp; 3D scenes from StashDB &amp; matched Stash library files.
@@ -1597,7 +1602,7 @@ function RestrictedContent() {
               <div>
                 <h2 className="text-xl font-black text-white flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-purple-400" />
-                  <span>Hentai &amp; 3D CGI Animation ({(hentaiTotalCount || filteredHentai.length).toLocaleString()})</span>
+                  <span>Hentai &amp; 3D CGI Animation ({filteredHentai.length})</span>
                 </h2>
                 <p className="text-xs text-slate-400">
                   Strictly separated 2D Japanese Hentai, 3D CGI / SFM, 3D VR, and 2D Illustrated Comics (18+ Consenting Adults).
@@ -1713,20 +1718,56 @@ function RestrictedContent() {
           </section>
         )}
 
-        {/* 8. ADULT PHOTO GALLERIES (Categorized Multi-Photo Sets & Stills) */}
-        {!loadingData && (activeTab === 'all' || activeTab === 'galleries') && (
+        {/* 7B. AI ADULT VIDEOS TAB (Independent of Hentai & 3D CGI — Phase 10) */}
+        {!loadingData && (activeTab === 'all' || activeTab === 'ai_videos') && (
           <section className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xl font-black text-white flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-proz-pink" />
+                  <span>AI Adult Videos (Fictional 18+ Only)</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Dedicated AI-generated 3D animation, cinematic renders &amp; VR clips — strictly fictional adult characters, zero real-person deepfakes.
+                </p>
+              </div>
+              <Link
+                href="/ai-videos"
+                className="px-4 py-2 rounded-xl bg-proz-pink hover:bg-proz-pink/90 text-white keep-white text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Open Full AI Videos Studio</span>
+              </Link>
+            </div>
+          </section>
+        )}
+
+        {/* 8. ADULT PHOTO GALLERIES (10-Category Complete System — Phase 9) */}
+        {!loadingData && (activeTab === 'all' || activeTab === 'galleries') && (
+          <section className="space-y-4">
+            <div className="flex flex-col gap-3">
               <h2 className="text-xl font-black text-white flex items-center gap-2">
                 <ImageIcon className="w-5 h-5 text-cyan-400" />
                 <span>Adult Photo Galleries ({filteredGalleries.length})</span>
               </h2>
-              <div className="flex flex-wrap gap-1.5">
-                {['All', 'Portrait Sets', 'Scene Stills', 'Hentai & Anime CG', 'VR & 3D Stills'].map((cat) => (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                {[
+                  'All',
+                  'Adult Female Photography',
+                  'Adult Male Photography',
+                  'AI-Generated Female Characters',
+                  'AI-Generated Male Characters',
+                  'Hentai Illustrations',
+                  '3D CGI Characters',
+                  '3D CGI Artwork',
+                  'VR180 & VR360 Images',
+                  'Studio Photo Collections',
+                  'Individual Photo Collections',
+                ].map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setGalleryCatFilter(cat)}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 transition ${
                       galleryCatFilter === cat
                         ? 'bg-proz-cyan text-slate-950 border-proz-cyan font-bold'
                         : 'bg-proz-elevated text-proz-grey border-proz-border hover:text-proz-white'
@@ -1745,33 +1786,75 @@ function RestrictedContent() {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {(activeTab === 'all' ? filteredGalleries.slice(0, 8) : filteredGalleries).map((gal) => (
-                    <button
-                      key={gal.id}
-                      onClick={() => setLightboxGallery({ title: gal.title, images: gal.images || (gal.coverPath ? [gal.coverPath] : []) })}
-                      className="text-left group rounded-2xl overflow-hidden cinema-card hover:border-proz-cyan/60 transition"
-                    >
-                      <div className="aspect-video bg-proz-elevated relative overflow-hidden">
-                        <img
-                          src={gal.coverPath || ''}
-                          alt={gal.title}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => imgFallback(e, gal.coverPath)}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          loading="lazy"
-                        />
-                        <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-proz-cyan">
-                          {gal.imageCount} Photos
-                        </span>
+                  {(activeTab === 'all' ? filteredGalleries.slice(0, 8) : filteredGalleries).map((gal) => {
+                    const isGalFav = favorites.includes(gal.id);
+                    const typeTag = gal.details?.includes('AI-Generated')
+                      ? 'AI-Generated'
+                      : gal.details?.includes('2D Illustration')
+                      ? '2D Illustration'
+                      : gal.details?.includes('3D CGI')
+                      ? '3D CGI'
+                      : gal.details?.includes('VR Image')
+                      ? 'VR Image'
+                      : 'Photography';
+                    return (
+                      <div
+                        key={gal.id}
+                        onClick={() => {
+                          try {
+                            const prev = JSON.parse(localStorage.getItem('proz_recent_galleries') || '[]');
+                            const next = [gal.id, ...prev.filter((x: string) => x !== gal.id)].slice(0, 12);
+                            localStorage.setItem('proz_recent_galleries', JSON.stringify(next));
+                          } catch {}
+                          setLightboxGallery({
+                            title: gal.title,
+                            images: gal.images || (gal.coverPath ? [gal.coverPath] : []),
+                          });
+                        }}
+                        className="cursor-pointer text-left group rounded-2xl overflow-hidden cinema-card hover:border-proz-cyan/60 transition flex flex-col justify-between"
+                      >
+                        <div className="aspect-video bg-proz-elevated relative overflow-hidden">
+                          <img
+                            src={gal.coverPath || ''}
+                            alt={gal.title}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => imgFallback(e, gal.coverPath)}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            loading="lazy"
+                          />
+                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white keep-white">
+                            {typeTag}
+                          </span>
+                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-proz-cyan">
+                            {gal.imageCount} Photos
+                          </span>
+                        </div>
+                        <div className="p-3.5 flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-bold text-proz-white truncate">{gal.title}</h4>
+                            <p className="text-[11px] text-proz-grey truncate">
+                              {gal.studio?.name || 'Stash Photography'} • {gal.tags?.[0]?.name || gal.date}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFavorite(gal.id);
+                            }}
+                            className="p-1.5 rounded-lg hover:bg-white/10 shrink-0"
+                            title="Favorite Gallery"
+                          >
+                            <Heart
+                              className={`w-3.5 h-3.5 ${
+                                isGalFav ? 'text-rose-500 fill-rose-500' : 'text-proz-grey'
+                              }`}
+                            />
+                          </button>
+                        </div>
                       </div>
-                      <div className="p-3.5">
-                        <h4 className="text-sm font-bold text-proz-white truncate">{gal.title}</h4>
-                        <p className="text-[11px] text-proz-grey truncate">
-                          {gal.studio?.name || 'Stash Photography'} • {gal.tags?.[0]?.name || gal.date}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
                 {galleryHasMore && activeTab === 'galleries' && (
                   <div ref={gallerySentinelRef} className="flex justify-center pt-2">

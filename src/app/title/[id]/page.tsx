@@ -156,25 +156,46 @@ export default function TitleDetailPage() {
     <div className="pb-20 space-y-12">
       
       {/* Hero Backdrop Banner */}
-      <div className="relative w-full h-[60vh] min-h-[480px] max-h-[700px] overflow-hidden">
-        <img
-          src={content.backdropUrl}
-          alt={content.title}
-          className="w-full h-full object-cover filter brightness-75 scale-102"
-        />
+      <div className="relative w-full h-[60vh] min-h-[440px] max-h-[700px] overflow-hidden bg-proz-midnight">
+        {(content.backdropUrl || content.posterUrl) && (
+          <img
+            src={content.backdropUrl || content.posterUrl}
+            alt={content.title}
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              const fallback = content.posterUrl;
+              if (fallback && e.currentTarget.src !== fallback) {
+                e.currentTarget.src = fallback;
+              } else {
+                e.currentTarget.style.display = 'none';
+              }
+            }}
+            className="w-full h-full object-cover filter brightness-75 scale-102"
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-proz-midnight via-proz-midnight/60 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-r from-proz-midnight/90 via-proz-midnight/40 to-transparent" />
 
         {/* Content Floating Details */}
-        <div className="absolute bottom-0 left-0 right-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 flex flex-col md:flex-row gap-8 items-end">
+        <div className="absolute bottom-0 left-0 right-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8 sm:pb-10 flex flex-col md:flex-row gap-6 sm:gap-8 items-start md:items-end">
           
           {/* Main Poster */}
-          <div className="hidden sm:block w-48 lg:w-56 rounded-2xl overflow-hidden glass-card border border-proz-border/60 shadow-glass-lg shrink-0 aspect-[2/3]">
-            <img
-              src={content.posterUrl}
-              alt={content.title}
-              className="w-full h-full object-cover"
-            />
+          <div className="hidden sm:flex w-48 lg:w-56 rounded-2xl overflow-hidden glass-card border border-proz-border/60 shadow-glass-lg shrink-0 aspect-[2/3] bg-gradient-to-br from-proz-elevated via-proz-navy to-proz-midnight items-center justify-center relative">
+            {content.posterUrl ? (
+              <img
+                src={content.posterUrl}
+                alt={content.title}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-full h-full object-cover relative z-10"
+              />
+            ) : null}
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+              <Film className="w-8 h-8 text-proz-purple mb-2" />
+              <span className="text-xs font-bold text-proz-white line-clamp-2">{content.title}</span>
+            </div>
           </div>
 
           {/* Metadata Block */}
@@ -341,8 +362,12 @@ export default function TitleDetailPage() {
                   >
                     <div className="relative w-full sm:w-44 aspect-video rounded-xl overflow-hidden shrink-0">
                       <img
-                        src={ep.thumbnailUrl}
+                        src={ep.thumbnailUrl || content.backdropUrl || content.posterUrl || '/brand/app-icon.svg'}
                         alt={ep.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.src = '/brand/app-icon.svg';
+                        }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />
                       <div className="absolute inset-0 bg-proz-midnight/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
@@ -381,9 +406,13 @@ export default function TitleDetailPage() {
               {content.cast?.map((c: any) => (
                 <div key={c.name} className="flex items-center gap-3 p-2.5 rounded-2xl glass-card border border-proz-border/40">
                   <img
-                    src={c.avatarUrl || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=100"}
+                    src={c.avatarUrl || "/brand/app-icon.svg"}
                     alt={c.name}
-                    className="w-10 h-10 rounded-full object-cover ring-1 ring-proz-purple/50"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.src = '/brand/app-icon.svg';
+                    }}
+                    className="w-10 h-10 rounded-full object-cover ring-1 ring-proz-purple/50 shrink-0"
                   />
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-proz-white truncate">{c.name}</p>

@@ -186,7 +186,7 @@ export default function InAppUpdater({ suppressOverlay = false }: { suppressOver
     <>
       {/* ─── 1. TOP IN-APP UPDATE BANNER (Shown strictly when genuinely newer update exists & not dismissed) ─── */}
       {showBanner && hasUpdate && (
-        <div className="fixed top-16 left-0 right-0 z-40 bg-proz-navy/95 border-b border-proz-purple/40 backdrop-blur-xl shadow-2xl">
+        <div className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] sm:top-[calc(4rem+env(safe-area-inset-top))] left-0 right-0 z-30 bg-proz-navy/95 border-b border-proz-purple/40 backdrop-blur-xl shadow-2xl">
           <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm">
             <div className="flex items-center gap-2.5 overflow-hidden">
               <span className="p-1 rounded-lg bg-proz-purple/20 text-proz-purple border border-proz-purple/30 shrink-0">
@@ -225,7 +225,7 @@ export default function InAppUpdater({ suppressOverlay = false }: { suppressOver
 
       {/* ─── 2. UPDATE & VERSION DETAILS DIALOG ─── */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="relative w-full max-w-lg rounded-3xl cinema-card bg-proz-navy border border-proz-border shadow-2xl p-6 sm:p-8">
             <button
               onClick={handleCloseModal}

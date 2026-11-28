@@ -11,7 +11,7 @@ import { bugDetector } from '@/lib/diagnostics/bugDetector';
 import { brandConfig } from '@/config/brand.config';
 
 const SCROLL_MAP_KEY = 'proz_scroll_positions_v1';
-const SPLASH_SEEN_KEY = 'proz_splash_seen_v0903';
+const SPLASH_SEEN_KEY = 'proz_splash_seen_v0904';
 
 function readScrollMap(): Record<string, number> {
   try {
@@ -136,7 +136,7 @@ function AppChromeInner({ children }: { children: React.ReactNode }) {
         className={
           isWatchRoute
             ? 'flex-1 w-full min-h-[100dvh] bg-black pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] flex flex-col justify-center'
-            : 'flex-1 w-full pt-14 sm:pt-16 pb-24 md:pb-12'
+            : 'flex-1 w-full pt-[calc(3.5rem+env(safe-area-inset-top))] sm:pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-12'
         }
       >
         <ErrorBoundary>{children}</ErrorBoundary>

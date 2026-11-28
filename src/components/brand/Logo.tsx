@@ -71,7 +71,7 @@ export const Logo: React.FC<LogoProps> = ({
             )}
           </div>
           {variant === 'main' && (
-            <span className="text-[8px] font-bold tracking-[0.2em] text-proz-grey uppercase mt-0.5 hidden sm:block">
+            <span className="text-[8px] font-bold tracking-[0.2em] text-proz-grey uppercase mt-0.5 block">
               {brandConfig.version}
             </span>
           )}

@@ -48,6 +48,7 @@ interface VideoPlayerProps {
   content: ContentItem;
   episodeId?: string;
   sessionToken?: string;
+  onStreamError?: (message: string, failedUrl?: string) => void;
 }
 
 interface QualityTrackOption {
@@ -233,7 +234,7 @@ function createChunkedRangeLoaderClass(mpegts: any) {
   };
 }
 
-export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) => {
+export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId, onStreamError }) => {
   const router = useRouter();
   const { getProgress, saveProgress } = useAuth();
 
@@ -414,21 +415,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
   type PlaybackMode = 'direct' | 'youtube' | 'official_hub' | 'unavailable';
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>(() => {
     if (activeDirectUrl) return 'direct';
-    if (ytId) return 'youtube';
     if (officialWatchSources.length > 0) return 'official_hub';
     return 'unavailable';
   });
 
   useEffect(() => {
     if (activeDirectUrl) setPlaybackMode('direct');
-    else if (ytId) setPlaybackMode('youtube');
     else if (officialWatchSources.length > 0) setPlaybackMode('official_hub');
     else setPlaybackMode('unavailable');
     setHasPlaybackError(false);
     setErrorMessage('');
     setIsPlaying(false);
     setIsBuffering(Boolean(activeDirectUrl));
-  }, [activeDirectUrl, ytId, officialWatchSources.length, content.id, episodeId]);
+  }, [activeDirectUrl, officialWatchSources.length, content.id, episodeId]);
 
   useEffect(() => {
     triedProxyRef.current = false;
@@ -738,19 +737,25 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
             } catch {}
           });
 
-          player.addEventListener('error', (event: any) => {
-            if (isCancelled) return;
-            const code = event?.detail?.code;
-            bugDetector.report({
-              severity: 'warn',
-              category: 'playback',
-              source: content.title,
-              message: `Shaka playback error code ${code}`,
-            });
+          const tryRecoverViaProxy = (reasonCode?: any, detailMsg?: string): boolean => {
+            if (!triedProxyRef.current && !activeDirectUrl.startsWith('/api/')) {
+              triedProxyRef.current = true;
+              bugDetector.recordRecoveryAttempt(
+                true,
+                'playback',
+                content.title,
+                `Shaka ${reasonCode || 'network'} -> CORS Stream Proxy`
+              );
+              player.destroy().catch(() => {});
+              shakaPlayerRef.current = null;
+              setManualDirectUrl(`/api/library/stream-proxy?url=${encodeURIComponent(activeDirectUrl)}`);
+              return true;
+            }
             const fallback = currentEpisode?.fallbackMp4 || content.fallbackMp4;
             if (
               fallback &&
               fallback !== activeDirectUrl &&
+              !fallback.toLowerCase().includes('.m3u8') &&
               isPlayableMediaUrl(fallback, content.title) &&
               videoRef.current
             ) {
@@ -760,15 +765,34 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
               videoRef.current.load();
               videoRef.current.play().catch(() => setIsBuffering(false));
               bugDetector.recordRecoveryAttempt(true, 'playback', content.title, 'Shaka -> MP4 fallback');
-              return;
+              return true;
             }
+            const finalErr = detailMsg || `Stream unavailable or offline (Shaka code ${reasonCode || '1002'}).`;
             setIsPlaying(false);
             setIsBuffering(false);
             setHasPlaybackError(true);
-            setErrorMessage(`Adaptive stream playback failed (Shaka code ${code || 'network/codec'}).`);
+            setErrorMessage(finalErr);
+            onStreamError?.(finalErr, defaultDirectUrl);
+            return false;
+          };
+
+          player.addEventListener('error', (event: any) => {
+            if (isCancelled) return;
+            const code = event?.detail?.code;
+            bugDetector.report({
+              severity: 'warn',
+              category: 'playback',
+              source: content.title,
+              message: `Shaka playback error code ${code}`,
+            });
+            tryRecoverViaProxy(code);
           });
 
-          await player.load(activeDirectUrl);
+          const loadPromise = player.load(activeDirectUrl);
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Live stream manifest timed out after 14s.')), 14000)
+          );
+          await Promise.race([loadPromise, timeoutPromise]);
           if (!isCancelled) {
             // Apply preferred quality setting if not Auto
             try {
@@ -806,10 +830,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
         }
       } catch (err: any) {
         if (!isCancelled) {
+          const code = err?.code;
+          if (!triedProxyRef.current && !activeDirectUrl.startsWith('/api/')) {
+            triedProxyRef.current = true;
+            bugDetector.recordRecoveryAttempt(
+              true,
+              'playback',
+              content.title,
+              `Load error ${code || err?.message} -> CORS Stream Proxy`
+            );
+            shakaInstance?.destroy().catch(() => {});
+            shakaPlayerRef.current = null;
+            setManualDirectUrl(`/api/library/stream-proxy?url=${encodeURIComponent(activeDirectUrl)}`);
+            return;
+          }
+          const msg = err?.message || `Unable to load stream manifest${code ? ` (Shaka ${code})` : ''}.`;
           setIsPlaying(false);
           setIsBuffering(false);
           setHasPlaybackError(true);
-          setErrorMessage(err?.message || 'Unable to load stream manifest.');
+          setErrorMessage(msg);
+          onStreamError?.(msg, defaultDirectUrl);
         }
       }
     };
@@ -1051,7 +1091,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
         setManualDirectUrl(null);
       }
       setSelectedQualityId('auto');
+      try {
+        localStorage.setItem(DEFAULT_QUALITY_STORAGE_KEY, 'auto');
+      } catch {}
       return;
+    }
+
+    if (option.height) {
+      try {
+        localStorage.setItem(DEFAULT_QUALITY_STORAGE_KEY, String(option.height));
+      } catch {}
     }
 
     if (option.shakaTrack && shaka) {
@@ -1249,7 +1298,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
 
       {/* Stage */}
       <div
-        className={`relative w-full ${isFullscreen ? 'flex-1' : 'aspect-video'} bg-black overflow-hidden`}
+        className={`relative w-full ${
+          isFullscreen
+            ? 'flex-1'
+            : playbackMode === 'unavailable' || playbackMode === 'official_hub' || hasPlaybackError
+            ? 'aspect-video min-h-[280px] sm:min-h-0'
+            : 'aspect-video'
+        } bg-black overflow-hidden`}
         onClick={handleStageTap}
         onPointerDown={(e) => {
           if (isGenuineVr && vrMode !== 'flat') {
@@ -1744,7 +1799,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
                     )}
                   </div>
 
-                  {/* Resolution / Quality Menu */}
+                  {/* Resolution / Quality Menu (Desktop & Mobile) */}
                   <div className="relative">
                     <button
                       onClick={() => {
@@ -1753,49 +1808,55 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
                         setShowSubtitleMenu(false);
                         setShowAudioMenu(false);
                       }}
-                      className="px-2 py-1 rounded bg-zinc-800/90 text-zinc-200 hover:text-white text-[10px] font-bold flex items-center gap-1"
+                      className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-zinc-800/95 hover:bg-zinc-700 text-zinc-100 text-[10px] sm:text-[11px] font-bold flex items-center gap-1 border border-white/10"
                       title="Quality & Seek Settings"
                     >
-                      <Settings className="w-3.5 h-3.5" />
-                      <span className="hidden md:inline">{detectedResolution || 'Auto'}</span>
+                      <Settings className="w-3.5 h-3.5 text-proz-purple" />
+                      <span>
+                        {selectedQualityId === 'auto'
+                          ? detectedResolution
+                            ? `Auto • ${detectedResolution}`
+                            : 'Auto'
+                          : detectedResolution || 'HD'}
+                      </span>
                     </button>
                     {showQualityMenu && (
-                      <div className="absolute bottom-9 right-0 bg-zinc-900 border border-zinc-700 rounded-xl p-2 w-48 space-y-1.5 shadow-2xl z-50">
-                        <p className="text-[10px] text-zinc-500 font-bold uppercase px-1">
-                          Stream Quality (Honest Detection)
+                      <div className="fixed inset-x-3 bottom-20 sm:inset-auto sm:absolute sm:bottom-10 sm:right-0 sm:w-56 bg-zinc-950/98 backdrop-blur-xl border border-zinc-700 rounded-2xl p-3 space-y-1.5 shadow-2xl z-50 max-h-[60dvh] overflow-y-auto">
+                        <p className="text-[10px] text-zinc-400 font-bold uppercase px-1">
+                          Stream Quality (Source Tracks)
                         </p>
                         <button
                           onClick={() => selectQualityTrack('auto')}
-                          className={`w-full text-left px-2 py-1 rounded text-xs flex items-center justify-between ${
+                          className={`w-full text-left px-2.5 py-2 sm:py-1.5 rounded-lg text-xs flex items-center justify-between ${
                             selectedQualityId === 'auto' ? 'bg-proz-purple text-white' : 'text-zinc-300 hover:bg-zinc-800'
                           }`}
                         >
-                          <span>Auto ({detectedResolution || 'ABR'})</span>
-                          {selectedQualityId === 'auto' && <Check className="w-3 h-3" />}
+                          <span>Auto ABR ({detectedResolution || 'Adaptive'})</span>
+                          {selectedQualityId === 'auto' && <Check className="w-3.5 h-3.5" />}
                         </button>
                         {qualityTracks.length > 0 ? (
                           qualityTracks.map((q) => (
                             <button
                               key={q.id}
                               onClick={() => selectQualityTrack(q)}
-                              className={`w-full text-left px-2 py-1 rounded text-xs flex items-center justify-between ${
+                              className={`w-full text-left px-2.5 py-2 sm:py-1.5 rounded-lg text-xs flex items-center justify-between ${
                                 selectedQualityId === q.id ? 'bg-proz-purple text-white' : 'text-zinc-300 hover:bg-zinc-800'
                               }`}
                             >
                               <span>{q.label}</span>
-                              {selectedQualityId === q.id && <Check className="w-3 h-3" />}
+                              {selectedQualityId === q.id && <Check className="w-3.5 h-3.5" />}
                             </button>
                           ))
                         ) : (
-                          <p className="text-[10px] text-zinc-400 px-1">
-                            Single-bitrate source ({detectedResolution || 'Native'})
+                          <p className="text-[11px] text-zinc-400 px-1.5 py-1 bg-white/5 rounded-lg">
+                            Connected source exposes single bitrate only ({detectedResolution || 'Native'}).
                           </p>
                         )}
-                        <div className="border-t border-zinc-800 pt-1.5 mt-1">
-                          <p className="text-[10px] text-zinc-500 font-bold uppercase px-1 mb-1">
-                            Double-Tap Seek
+                        <div className="border-t border-zinc-800 pt-2 mt-1">
+                          <p className="text-[10px] text-zinc-400 font-bold uppercase px-1 mb-1.5">
+                            Double-Tap Seek Step
                           </p>
-                          <div className="grid grid-cols-4 gap-1 px-1">
+                          <div className="grid grid-cols-4 gap-1 px-0.5">
                             {[5, 10, 15, 30].map((sec) => (
                               <button
                                 key={sec}
@@ -1805,7 +1866,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
                                     localStorage.setItem(SEEK_STEP_STORAGE_KEY, String(sec));
                                   } catch {}
                                 }}
-                                className={`py-1 rounded text-[10px] font-bold ${
+                                className={`py-1.5 rounded-lg text-[10px] font-bold ${
                                   seekStep === sec ? 'bg-proz-purple text-white' : 'bg-zinc-800 text-zinc-300'
                                 }`}
                               >
@@ -1868,8 +1929,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
         {/* Mode 3 / Error / Metadata-Only State */}
         {(playbackMode === 'official_hub' || playbackMode === 'unavailable' || hasPlaybackError) && (
           <div className="absolute inset-0 bg-gradient-to-b from-[#111218] via-[#07070A] to-black flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto text-center z-20">
-            <div className="max-w-md w-full space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-proz-purple/15 border border-proz-purple/35 text-proz-purple flex items-center justify-center mx-auto">
+            <div className="max-w-md w-full space-y-2.5 sm:space-y-4">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-proz-purple/15 border border-proz-purple/35 text-proz-purple flex items-center justify-center mx-auto">
                 {hasPlaybackError ? (
                   <AlertTriangle className="w-6 h-6 text-amber-400" />
                 ) : isMetadataOnly ? (
@@ -1886,7 +1947,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ content, episodeId }) 
                     ? errorMessage || 'Stream playback failed.'
                     : isMetadataOnly
                     ? 'This StashDB entry contains verified metadata only and is not linked to a playable file on your Stash media server.'
-                    : 'No direct stream is hosted for this commercial title inside PROZ. Review licensed streaming availability below or watch the official trailer.'}
+                    : content.content_type === 'movie' || (content as any).type === 'movie'
+                    ? 'Full Movie Currently Unavailable'
+                    : 'Full Episode Currently Unavailable'}
                 </p>
               </div>
 

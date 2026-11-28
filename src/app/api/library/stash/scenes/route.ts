@@ -13,7 +13,11 @@ export async function GET(req: NextRequest) {
     const resolutionFilter = searchParams.get('resolution')?.trim().toLowerCase() || '';
     const sortBy = searchParams.get('sort') || 'date';
 
-    let scenes = await stashService.getAllPlayableScenes();
+    const adultOnly = searchParams.get('adultOnly') !== 'false';
+
+    let scenes = adultOnly
+      ? await stashService.getAdultOnlyScenes()
+      : await stashService.getAllPlayableScenes();
 
     if (searchQuery) {
       scenes = scenes.filter(

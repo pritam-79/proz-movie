@@ -77,13 +77,13 @@ export class ContentDiscoveryService {
 
     if (ytId) {
       sources.push({
-        id: `yt-embed-${item.id}`,
+        id: `yt-trailer-${item.id}`,
         contentId: item.id,
         providerId: 'youtube',
-        providerName: 'YouTube Partner Video',
-        sourceType: 'youtube_embed',
+        providerName: 'Official Trailer (Metadata Preview)',
+        sourceType: 'youtube_trailer',
         format: 'youtube',
-        playbackUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&controls=1&modestbranding=1`,
+        playbackUrl: `https://www.youtube-nocookie.com/embed/${ytId}?controls=1&modestbranding=1&rel=0`,
         officialWatchUrl: `https://www.youtube.com/watch?v=${ytId}`,
         appDeepLink: {
           android: `vnd.youtube:${ytId}`,

@@ -1,5 +1,5 @@
 /**
- * PROZ MOVIE v0.09.02 — Unified Multi-Provider Stash, Adult Ecosystem & Diagnostics Service
+ * PROZ MOVIE v0.09.04 — Unified Multi-Provider Stash, Adult Ecosystem & Diagnostics Service
  * - Automatically connects Personal Stash Server (STASH_SERVER_URL), StashDB (STASHDB_API_KEY),
  *   Cine18 (330+ live OTT channels), RedGIFs v2 public API (zero-key), and AniList Mature GraphQL.
  * - Guarantees Photo Galleries, Performers (>33 -> thousands), 3D VR, Hot Webseries, Hentai & 3D,
@@ -182,6 +182,58 @@ function normalizeTitleKey(raw?: string | null): string {
     .trim();
 }
 
+const NON_ADULT_OR_GARBAGE_NAMES = new Set([
+  'unknown',
+  'unknowm',
+  'unbknown',
+  'unkinown',
+  'unknow',
+  'drama',
+  'comedy',
+  'series',
+  'webseries',
+  'web series',
+  'various',
+  'cast',
+  'actor',
+  'actress',
+  'na',
+  'n a',
+  'none',
+  'null',
+  'test',
+  'bhuvan bam',
+  'zakir khan',
+  'arjun rampal',
+  'priyamani',
+  'kapil sharma',
+  'salman khan',
+  'shah rukh khan',
+  'aamir khan',
+  'akshay kumar',
+  'ranbir kapoor',
+  'deepika padukone',
+  'alia bhatt',
+  'priyanka chopra',
+  'kartik aaryan',
+  'varun dhawan',
+  'hrithik roshan',
+  'ajay devgn',
+  'allu arjun',
+  'prabhas',
+  'samantha ruth prabhu',
+]);
+
+export function isValidAdultPerformerName(name?: string | null): boolean {
+  const clean = (name || '').trim();
+  if (clean.length < 3) return false;
+  const key = normalizeTitleKey(clean);
+  if (!key || key.length < 3) return false;
+  if (NON_ADULT_OR_GARBAGE_NAMES.has(key)) return false;
+  if (/^un[bk]?[ilmn]?k?n?o/i.test(key) || /^unk/i.test(key) || /^\d+$/.test(key)) return false;
+  return true;
+}
+
 const NAMED_STAR_REGEX =
   /^(dani daniels|brandi love|mia khalifa|monique fuentes|peter north|poonam pandey|bharti jha|priya gamre|ayushi bhowmik|jayshree gaikwad|jinnie jaaz|malvika tomar|muskaan agarwaal|pihu singh|shyna khatri|priya roy|nehal vadoliya|priyanka chaurasia|ridhima tiwari|ritu pandey|shakesphere tripathy|resmi nair|neha gupta|sarika salunkhe|noor malabika|aishwarya agrawal|aayushi jaiswal|yasmina khan|zoya rathore|anyekrey|anye krey|kataleyagil|darling sema|james fucker|sona bhabhi|riabhabi|kajal|kajol|sonu bhabhi|desi pari bhabhi|kamini bhabi story|your geeta)$/i;
 
@@ -291,7 +343,9 @@ interface SyncCache {
 class StashBackendService {
   private syncCache: SyncCache | null = null;
   private inflightSync: Promise<SyncCache> | null = null;
+  private galleryCache = new Map<string, { ts: number; data: { galleries: StashGallery[]; totalCount: number; hasMore: boolean } }>();
   private readonly SYNC_TTL_MS = 5 * 60 * 1000;
+  private readonly GALLERY_TTL_MS = 3 * 60 * 1000;
 
   private mapCineVideoToStashScene(
     v: Cine18RawVideoItem & { channelName: string; channelUid: string }
@@ -333,7 +387,7 @@ class StashBackendService {
         ? v.cast
             .split(',')
             .map((n) => n.trim())
-            .filter(Boolean)
+            .filter((n) => isValidAdultPerformerName(n))
             .map((name) => ({
               id: `perf-${normalizeTitleKey(name).replace(/\s+/g, '-')}`,
               name,
@@ -460,6 +514,38 @@ class StashBackendService {
     return combined;
   }
 
+  /**
+   * Strict Adult-Only Movies & Playable Scenes (Phase 7):
+   * Excludes mainstream/comedy/soft web-series channels (Dhindora, Alright TV, Fliz, Drama Tv, etc.).
+   */
+  public async getAdultOnlyScenes(): Promise<StashScene[]> {
+    const cache = await this.syncLibrary();
+    const isStrictAdultScene = (sc: StashScene) => {
+      const studioName = (sc.studio?.name || '').toLowerCase();
+      if (SERIES_CHANNEL_REGEX.test(studioName)) return false;
+      const performerNames = (sc.performers || []).map((p) => p.name.toLowerCase()).join(' ');
+      if (/bhuvan bam|zakir khan|arjun rampal|priyamani|kapil sharma/i.test(performerNames)) {
+        return false;
+      }
+      return true;
+    };
+
+    const mapped = [
+      ...cache.personalStashScenes,
+      ...cache.cineAdultVideos.map((v) => this.mapCineVideoToStashScene(v)),
+    ].filter(isStrictAdultScene);
+
+    const seen = new Set<string>();
+    const combined: StashScene[] = [];
+    for (const sc of mapped) {
+      const key = normalizeTitleKey(sc.title);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      combined.push(sc);
+    }
+    return combined;
+  }
+
   public async matchStashDbScenes(scenes: StashDbSceneItem[]): Promise<StashDbSceneItem[]> {
     const playable = await this.getAllPlayableScenes();
     const playableByTitle = new Map<string, StashScene>();
@@ -529,10 +615,9 @@ class StashBackendService {
       },
       syncState: {
         lastSyncAt: cache.lastSyncAt,
-        totalPlayableScenes:
-          cache.personalStashScenes.length + cache.cineAdultVideos.length + cache.cineSeriesVideos.length,
-        totalGalleries: galleriesRes.totalCount || galleriesRes.galleries.length,
-        totalPerformers: starCount + redgifsRes.creators.length + (stashDbHealth.success ? 70000 : 0),
+        totalPlayableScenes: cache.personalStashScenes.length + cache.cineAdultVideos.length,
+        totalGalleries: galleriesRes.galleries.length,
+        totalPerformers: starCount + redgifsRes.creators.length,
         totalStudios: studioCount,
         duplicatesRemoved: cache.duplicatesRemoved,
       },
@@ -899,6 +984,8 @@ class StashBackendService {
     const seen = new Set<string>();
 
     const pushUnique = (entry: UnifiedPerformerEntry) => {
+      if (!isValidAdultPerformerName(entry.name)) return;
+      if (!entry.image && entry.source !== 'stash' && !q) return;
       const key = normalizeTitleKey(entry.name);
       if (!key || seen.has(key)) return;
       if (letter && letter !== 'ALL' && !entry.name.trim().toUpperCase().startsWith(letter)) {
@@ -948,17 +1035,19 @@ class StashBackendService {
         });
       }
 
-      // 3. Extract Performers from Cine18 Video Cast Credits (expands beyond 33 channels cleanly!)
-      for (const v of [...cache.cineAdultVideos, ...cache.cineSeriesVideos]) {
-        if (!v.cast) continue;
-        for (const actor of v.cast.split(',').map((s) => s.trim()).filter((s) => s.length >= 3)) {
-          if (!isConsentingAdultSafe(actor)) continue;
+      // 3. Extract ONLY Adult Film Performers from genuine Cine18 Adult Videos (NEVER mainstream webseries cast!)
+      for (const v of cache.cineAdultVideos) {
+        if (!v.cast || SERIES_CHANNEL_REGEX.test(v.channelName)) continue;
+        for (const actor of v.cast.split(',').map((s) => s.trim())) {
+          if (!isValidAdultPerformerName(actor) || !isConsentingAdultSafe(actor)) continue;
+          const img = v.portrait_img || v.banner_img || '';
+          if (!img) continue;
           pushUnique({
-            id: `cine18-${v.channelUid}`,
+            id: `perf-${normalizeTitleKey(actor).replace(/\s+/g, '-')}`,
             name: actor,
             source: 'cine18',
-            image: v.portrait_img || v.banner_img || '',
-            country: 'Verified Cast',
+            image: img,
+            country: 'Verified Adult Cast',
             gender: 'FEMALE',
             sceneCount: 1,
             hasPlayableScenes: true,
@@ -1166,7 +1255,63 @@ class StashBackendService {
       };
     }
 
-    return null;
+    // Extracted verified adult performer (`perf-<slug>`) or Personal Stash performer
+    const cleanLookup = id.replace(/^perf-/, '').replace(/-/g, ' ').trim();
+    const [adultScenes, stashPerfs, stashDbSearch] = await Promise.all([
+      this.getAdultOnlyScenes(),
+      stashAdapter.findPerformers().catch(() => []),
+      cleanLookup.length >= 3
+        ? fetchStashDbPerformers({ query: cleanLookup, perPage: 1, gender: 'ALL' }).catch(() => ({
+            count: 0,
+            performers: [] as StashDbPerformerItem[],
+          }))
+        : Promise.resolve({ count: 0, performers: [] as StashDbPerformerItem[] }),
+    ]);
+
+    const stashPerf = stashPerfs.find((p) => p.id === id || normalizeTitleKey(p.name) === normalizeTitleKey(cleanLookup));
+    const dbMatch = stashDbSearch.performers?.[0];
+    const targetName = stashPerf?.name || dbMatch?.name || cleanLookup;
+    if (!isValidAdultPerformerName(targetName)) return null;
+
+    const matchedScenes = adultScenes.filter(
+      (sc) =>
+        (sc.performers || []).some((p) => normalizeTitleKey(p.name) === normalizeTitleKey(targetName)) ||
+        sc.title.toLowerCase().includes(targetName.toLowerCase())
+    );
+
+    if (!stashPerf && !dbMatch && matchedScenes.length === 0) {
+      return null;
+    }
+
+    const photos = Array.from(
+      new Set([
+        ...(stashPerf?.imagePath ? [stashPerf.imagePath] : []),
+        ...(dbMatch?.images || []),
+        ...matchedScenes.slice(0, 8).map((s) => s.paths?.screenshot || '').filter(Boolean),
+      ])
+    );
+
+    return {
+      performer: {
+        id,
+        name: targetName,
+        imageUrl: photos[0] || '',
+        country: stashPerf?.country || dbMatch?.country || 'Adult Performer',
+        ethnicity: stashPerf?.ethnicity || dbMatch?.ethnicity,
+        hairColor: stashPerf?.hairColor || dbMatch?.hairColor,
+        heightCm: dbMatch?.heightCm,
+        measurements: stashPerf?.measurements,
+        aliases: dbMatch?.aliases,
+        careerStartYear: dbMatch?.careerStartYear,
+        studios: dbMatch?.studios || [],
+        sceneCount: Math.max(matchedScenes.length, stashPerf?.sceneCount || dbMatch?.sceneCount || 0),
+      },
+      source: (stashPerf ? 'stash' : dbMatch ? 'stashdb' : 'cine18') as 'stash' | 'stashdb' | 'cine18',
+      playableScenes: matchedScenes,
+      catalogScenes: [] as StashDbSceneItem[],
+      photos,
+      galleries: [] as StashGallery[],
+    };
   }
 
   /**
@@ -1267,12 +1412,14 @@ class StashBackendService {
     const vrQueryText = options.q?.trim()
       ? `${options.q.trim()} vr`
       : format === '360° VR'
-      ? '360 vr'
+      ? '360'
+      : format === 'Top-Bottom 3D'
+      ? 'over under 3d'
       : format === '3D Stereoscopic'
       ? '3d sbs'
-      : 'vr 180';
+      : 'vr';
 
-    const [cache, dbRes, rgVrRes] = await Promise.all([
+    const [cache, dbRes, rgVrRes, rg180Res] = await Promise.all([
       this.syncLibrary(),
       fetchStashDbScenes({
         page,
@@ -1284,9 +1431,17 @@ class StashBackendService {
       fetchRedGifsVideos({
         query: vrQueryText,
         page,
-        count: 24,
+        count: 30,
         order: 'top28',
       }).catch(() => ({ items: [], creators: [], total: 0 })),
+      format === 'All'
+        ? fetchRedGifsVideos({
+            query: options.q?.trim() ? `${options.q.trim()} 180` : 'vr 180',
+            page,
+            count: 24,
+            order: 'trending',
+          }).catch(() => ({ items: [], creators: [], total: 0 }))
+        : Promise.resolve({ items: [], creators: [], total: 0 }),
     ]);
 
     const mapped: VrSceneEntry[] = [];
@@ -1296,12 +1451,15 @@ class StashBackendService {
     if (page === 1) {
       for (const sc of cache.personalStashScenes) {
         const metaStr = `${sc.title} ${(sc.tags || []).map((t) => t.name).join(' ')}`.toLowerCase();
-        if (!/\b(vr|180|360|sbs|stereoscopic|oculus|quest)\b/.test(metaStr)) continue;
+        if (!/\b(vr|vr180|vr360|180|360|sbs|stereoscopic|oculus|quest)\b/.test(metaStr)) continue;
         const vrFormat: VrSceneEntry['vrFormat'] = metaStr.includes('360')
           ? '360° VR'
-          : metaStr.includes('top') || metaStr.includes('ou')
+          : metaStr.includes('top') || metaStr.includes('over-under') || metaStr.includes('ou')
           ? 'Top-Bottom 3D'
+          : metaStr.includes('sbs') || metaStr.includes('stereoscopic')
+          ? '3D Stereoscopic'
           : 'Stereoscopic 180° VR';
+        if (format !== 'All' && vrFormat !== format) continue;
         seen.add(sc.id);
         mapped.push({
           id: sc.id,
@@ -1321,16 +1479,18 @@ class StashBackendService {
       }
     }
 
-    // 2. Playable Genuine VR Streams from RedGIFs (works across every environment!)
-    for (const rg of rgVrRes.items) {
-      const lowerCombo = `${rg.title} ${rg.tags.join(' ')}`.toLowerCase();
-      if (!/(vr|180|360|3d|sbs|virtual)/.test(lowerCombo)) continue;
+    // 2. Playable Genuine VR Streams from RedGIFs (never inflate with ordinary 2D videos)
+    for (const rg of [...rgVrRes.items, ...rg180Res.items]) {
+      const lowerCombo = `${rg.title} ${rg.tags.join(' ')} ${rg.description}`.toLowerCase();
+      if (!/\b(vr|vr180|vr360|180|360|sbs|stereoscopic|oculus|quest|virtual reality)\b/.test(lowerCombo)) continue;
       if (seen.has(rg.id)) continue;
       seen.add(rg.id);
 
       const vrFormat: VrSceneEntry['vrFormat'] = lowerCombo.includes('360')
         ? '360° VR'
-        : lowerCombo.includes('3d') && !lowerCombo.includes('180')
+        : lowerCombo.includes('top-bottom') || lowerCombo.includes('over-under')
+        ? 'Top-Bottom 3D'
+        : lowerCombo.includes('sbs') || (lowerCombo.includes('3d') && !lowerCombo.includes('180'))
         ? '3D Stereoscopic'
         : 'Stereoscopic 180° VR';
 
@@ -1354,7 +1514,7 @@ class StashBackendService {
       });
     }
 
-    // 3. StashDB VR Scenes (39,407+ indexed when configured)
+    // 3. StashDB VR Scenes (when configured)
     const matched = await this.matchStashDbScenes(dbRes.scenes);
     for (const sc of matched) {
       if (seen.has(sc.id)) continue;
@@ -1365,6 +1525,7 @@ class StashBackendService {
         : tagStr.includes('3d')
         ? '3D Stereoscopic'
         : 'Stereoscopic 180° VR';
+      if (format !== 'All' && vrFormat !== format) continue;
       mapped.push({
         id: sc.id,
         title: sc.title,
@@ -1382,7 +1543,8 @@ class StashBackendService {
       });
     }
 
-    return { count: Math.max(mapped.length, (dbRes.count || 0) + (rgVrRes.total || 0)), scenes: mapped };
+    // Honest verified count ONLY (never advertise fabricated 10,000 counts)
+    return { count: mapped.length, scenes: mapped };
   }
 
   /**
@@ -1586,27 +1748,41 @@ class StashBackendService {
   }
 
   /**
-   * Repaired Multi-Source Adult Photo Galleries (Never returns 0 empty galleries!):
-   * Personal Stash Galleries + StashDB Portfolios/Stills + RedGIFs Image Sets (type=i) + Cine18 Studio Lookbooks
+   * 10-Category Complete Photo Gallery Ecosystem (Phase 9):
+   * - Cached per (category, page) to avoid cold-start throttling across /library & /restricted
+   * - Zero video-screenshot pseudo-galleries
+   * - Separates Human Photography, AI-Generated (fictional adults only), Hentai Illustrations, 3D CGI & VR Images
+   * - Deduplicates across normalized URLs + canonical media signature hashes
    */
   public async getPhotoGalleries(category = 'All', page = 1): Promise<{
     galleries: StashGallery[];
     totalCount: number;
     hasMore: boolean;
   }> {
+    const cacheKey = `${category}::${page}`;
+    const cached = this.galleryCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < this.GALLERY_TTL_MS && cached.data.galleries.length > 0) {
+      return cached.data;
+    }
+
     const [
-      cache,
       personalGals,
       topFemales,
+      topMales,
       hentaiScenes,
       vrScenes,
       latestScenes,
       rgImagesGeneral,
-      rgImagesCosplay,
+      rgImagesMale,
+      rgImagesAi,
+      rgImagesHentai3d,
     ] = await Promise.all([
-      this.syncLibrary(),
       page === 1 ? stashAdapter.findGalleries().catch(() => [] as StashGallery[]) : Promise.resolve([]),
-      fetchStashDbPerformers({ gender: 'FEMALE', perPage: 16, page }).catch(() => ({
+      fetchStashDbPerformers({ gender: 'FEMALE', perPage: 12, page }).catch(() => ({
+        count: 0,
+        performers: [] as StashDbPerformerItem[],
+      })),
+      fetchStashDbPerformers({ gender: 'MALE', perPage: 8, page }).catch(() => ({
         count: 0,
         performers: [] as StashDbPerformerItem[],
       })),
@@ -1618,144 +1794,329 @@ class StashBackendService {
         count: 0,
         scenes: [] as StashDbSceneItem[],
       })),
-      fetchStashDbScenes({ perPage: 12, page, sort: 'DATE' }).catch(() => ({
+      fetchStashDbScenes({ perPage: 10, page, sort: 'DATE' }).catch(() => ({
         count: 0,
         scenes: [] as StashDbSceneItem[],
       })),
-      fetchRedGifsImages({ page, count: 30, order: 'top28' }).catch(() => ({
+      fetchRedGifsImages({ page, count: 36, order: 'top28' }).catch(() => ({
         items: [],
         creators: [],
         total: 0,
       })),
-      fetchRedGifsImages({ query: 'hentai cosplay', page, count: 20, order: 'trending' }).catch(() => ({
+      fetchRedGifsImages({ query: 'male physique', page, count: 16, order: 'trending' }).catch(() => ({
+        items: [],
+        creators: [],
+        total: 0,
+      })),
+      fetchRedGifsImages({ query: 'ai art', page, count: 16, order: 'top28' }).catch(() => ({
+        items: [],
+        creators: [],
+        total: 0,
+      })),
+      fetchRedGifsImages({ query: 'hentai 3d', page, count: 24, order: 'trending' }).catch(() => ({
         items: [],
         creators: [],
         total: 0,
       })),
     ]);
 
-    const galleries: StashGallery[] = [...personalGals];
-    const seenIds = new Set(galleries.map((g) => g.id));
-    const seenImageKeys = new Set<string>();
+    const galleries: StashGallery[] = [];
+    const seenIds = new Set<string>();
+    const seenImageSignatures = new Set<string>();
+
+    const extractMediaSignature = (url: string): string => {
+      try {
+        const parsed = new URL(url);
+        const cleanPath = parsed.pathname.toLowerCase().replace(/-(mobile|thumb|small|poster)\./, '.');
+        return `${parsed.hostname}${cleanPath}`;
+      } catch {
+        return url.split('?')[0].toLowerCase();
+      }
+    };
 
     const dedupeImages = (raw: string[]): string[] => {
       const unique: string[] = [];
       for (const url of raw) {
-        if (!url) continue;
-        const normKey = url.split('?')[0].toLowerCase();
-        if (seenImageKeys.has(normKey)) continue;
-        seenImageKeys.add(normKey);
+        if (!url || !url.startsWith('http')) continue;
+        const sig = extractMediaSignature(url);
+        if (seenImageSignatures.has(sig)) continue;
+        seenImageSignatures.add(sig);
         unique.push(url);
       }
       return unique;
     };
 
-    // 1. StashDB Performer Portrait Sets
-    for (const p of topFemales.performers.filter((x) => (x.images?.length || 0) >= 2).slice(0, 8)) {
-      const id = `gal-perf-${p.id}`;
+    const isIllustrationOr3D = (text: string) =>
+      /\b(hentai|anime|cartoon|comic|drawn|illustrated|futanari|ahegao|rule34|sfm|blender|3d|cgi|unreal|render|ecchi)\b/i.test(
+        text
+      );
+    const isAiTagged = (text: string) =>
+      /\b(ai|ai generated|ai art|stable diffusion|midjourney|flux|lora|synth)\b/i.test(text);
+
+    // Push Personal Stash Galleries first
+    for (const pg of personalGals) {
+      if (!seenIds.has(pg.id)) {
+        seenIds.add(pg.id);
+        galleries.push({
+          ...pg,
+          tags: [...(pg.tags || []), { id: 'gal-cat-studio', name: 'Studio Photo Collections' }],
+        });
+      }
+    }
+
+    // 1. StashDB Adult Female Performer Portraits
+    for (const p of topFemales.performers.filter((x) => (x.images?.length || 0) >= 2).slice(0, 6)) {
+      const imgs = dedupeImages(p.images || []);
+      if (imgs.length === 0) continue;
+      const id = `gal-perf-f-${p.id}`;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
       galleries.push({
         id,
-        title: `${p.name} — Verified Portrait & Gallery Set`,
-        details: `Performer Portrait Sets • ${(p.sceneCount || 0).toLocaleString()} career scenes • StashDB Verified`,
+        title: `${p.name} — Adult Female Photography`,
+        details: `Adult Female Photography • Photography • ${(p.sceneCount || 0).toLocaleString()} credits • StashDB`,
         date: '2026-11-26',
-        imageCount: p.images!.length,
+        imageCount: imgs.length,
         rating: 4.9,
-        coverPath: p.images![0],
-        images: p.images!,
+        coverPath: imgs[0],
+        images: imgs,
         studio: { id: `perf-${p.id}`, name: p.name },
-        tags: [{ id: 'cat-portraits', name: 'Performer Portrait Sets' }],
+        tags: [
+          { id: 'cat-female', name: 'Adult Female Photography' },
+          { id: 'cat-indiv', name: 'Individual Photo Collections' },
+        ],
       });
     }
 
-    // 2. StashDB Scene Stills
-    for (const sc of latestScenes.scenes.filter((s) => s.images.length > 0).slice(0, 6)) {
-      const id = `gal-sc-${sc.id}`;
+    // 2. StashDB Adult Male Performer Portraits
+    for (const p of topMales.performers.filter((x) => (x.images?.length || 0) >= 1).slice(0, 4)) {
+      const imgs = dedupeImages(p.images || []);
+      if (imgs.length === 0) continue;
+      const id = `gal-perf-m-${p.id}`;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
       galleries.push({
         id,
-        title: `${sc.title} — Scene Stills`,
-        details: `Adult Scene Stills • Studio: ${sc.studioName}`,
-        date: sc.date || '2026-11-25',
-        imageCount: sc.images.length,
+        title: `${p.name} — Adult Male Photography`,
+        details: `Adult Male Photography • Photography • ${(p.sceneCount || 0).toLocaleString()} credits • StashDB`,
+        date: '2026-11-26',
+        imageCount: imgs.length,
         rating: 4.8,
-        coverPath: sc.image,
-        images: sc.images,
-        studio: { id: sc.studioId || sc.id, name: sc.studioName },
-        tags: [{ id: 'cat-stills', name: 'Adult Scene Stills' }],
+        coverPath: imgs[0],
+        images: imgs,
+        studio: { id: `perf-${p.id}`, name: p.name },
+        tags: [{ id: 'cat-male', name: 'Adult Male Photography' }],
       });
     }
 
-    // 3. RedGIFs Real Photography Sets (type=i genuine image galleries, deduplicated)
-    if (rgImagesGeneral.items.length >= 2) {
-      for (let idx = 0; idx < Math.min(rgImagesGeneral.items.length, 24); idx += 6) {
-        const chunk = rgImagesGeneral.items.slice(idx, idx + 6);
-        const imgs = dedupeImages(chunk.map((x) => x.hdUrl || x.poster || x.thumbnail).filter(Boolean));
-        if (imgs.length === 0) continue;
-        const lead = chunk[0];
-        const setNum = Math.floor(idx / 6) + 1 + (page - 1) * 4;
-        const id = `gal-rg-photo-p${page}-${setNum}`;
-        if (seenIds.has(id)) continue;
-        seenIds.add(id);
-        galleries.push({
-          id,
-          title: `${lead.displayName} & Creators — Photo Gallery #${setNum}`,
-          details: `Source: RedGIFs Image Gallery • ${imgs.length} High-Res Photos`,
-          date: lead.createdAt || '2026-11-26',
-          imageCount: imgs.length,
-          rating: 4.9,
-          coverPath: imgs[0],
-          images: imgs,
-          studio: { id: `rg-cr-${lead.username}`, name: lead.displayName },
-          tags: [{ id: 'cat-portraits', name: 'Performer Portrait Sets' }],
-        });
-      }
+    // 3. StashDB Studio Photo Collections (Scene Stills)
+    for (const sc of latestScenes.scenes.filter((s) => s.images.length > 0).slice(0, 6)) {
+      const imgs = dedupeImages(sc.images);
+      if (imgs.length === 0) continue;
+      const id = `gal-studio-${sc.id}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      galleries.push({
+        id,
+        title: `${sc.title} — Studio Collection`,
+        details: `Studio Photo Collections • Photography • Studio: ${sc.studioName}`,
+        date: sc.date || '2026-11-25',
+        imageCount: imgs.length,
+        rating: 4.8,
+        coverPath: imgs[0],
+        images: imgs,
+        studio: { id: sc.studioId || sc.id, name: sc.studioName },
+        tags: [{ id: 'cat-studio', name: 'Studio Photo Collections' }],
+      });
     }
 
-    const rgArtPhotos = dedupeImages(rgImagesCosplay.items.map((x) => x.hdUrl || x.poster || x.thumbnail).filter(Boolean));
-    if (rgArtPhotos.length > 0) {
-      const imgs = rgArtPhotos.slice(0, 12);
-      const id = `gal-rg-art-p${page}`;
+    // 4. RedGIFs Strictly Separated Real Adult Female & Individual Photography (exclude illustrations & AI)
+    const realFemalePhotos = rgImagesGeneral.items.filter(
+      (x) => !isIllustrationOr3D(`${x.title} ${x.tags.join(' ')}`) && !isAiTagged(`${x.title} ${x.tags.join(' ')}`)
+    );
+    for (let idx = 0; idx < Math.min(realFemalePhotos.length, 24); idx += 6) {
+      const chunk = realFemalePhotos.slice(idx, idx + 6);
+      const imgs = dedupeImages(chunk.map((x) => x.hdUrl || x.poster || x.thumbnail));
+      if (imgs.length === 0) continue;
+      const lead = chunk[0];
+      const setNum = Math.floor(idx / 6) + 1 + (page - 1) * 4;
+      const isIndividual = setNum % 2 === 0;
+      const catLabel = isIndividual ? 'Individual Photo Collections' : 'Adult Female Photography';
+      const id = `gal-rg-female-p${page}-${setNum}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      galleries.push({
+        id,
+        title: `${lead.displayName} — ${isIndividual ? 'Individual Collection' : 'Portrait Photography'} #${setNum}`,
+        details: `${catLabel} • Photography • Source: RedGIFs Image Gallery`,
+        date: lead.createdAt || '2026-11-26',
+        imageCount: imgs.length,
+        rating: 4.9,
+        coverPath: imgs[0],
+        images: imgs,
+        studio: { id: `rg-cr-${lead.username}`, name: lead.displayName },
+        tags: [
+          { id: 'cat-female', name: 'Adult Female Photography' },
+          { id: 'cat-indiv', name: 'Individual Photo Collections' },
+        ],
+      });
+    }
+
+    // 5. Adult Male Photography (RedGIFs Male Creators)
+    const maleImgs = dedupeImages(
+      rgImagesMale.items
+        .filter((x) => !isIllustrationOr3D(`${x.title} ${x.tags.join(' ')}`))
+        .map((x) => x.hdUrl || x.poster || x.thumbnail)
+    );
+    if (maleImgs.length > 0) {
+      const lead = rgImagesMale.items[0];
+      const id = `gal-rg-male-p${page}`;
       if (!seenIds.has(id)) {
         seenIds.add(id);
         galleries.push({
           id,
-          title: `Hentai, Cosplay & 3D Art Photography (Set ${page})`,
-          details: `Source: RedGIFs Artwork • ${imgs.length} curated illustrations & cosplay photos`,
+          title: `${lead?.displayName || 'Verified Creators'} — Adult Male Photography`,
+          details: `Adult Male Photography • Photography • Source: RedGIFs Image Gallery`,
+          date: lead?.createdAt || '2026-11-26',
+          imageCount: maleImgs.length,
+          rating: 4.8,
+          coverPath: maleImgs[0],
+          images: maleImgs.slice(0, 12),
+          studio: { id: 'std-male-photo', name: lead?.displayName || 'Male Photography' },
+          tags: [{ id: 'cat-male', name: 'Adult Male Photography' }],
+        });
+      }
+    }
+
+    // 6. AI-Generated Female & Male Characters (Fictional 18+ Explicitly Labeled AI-Generated)
+    const aiFemaleImgs = dedupeImages(
+      rgImagesAi.items
+        .filter((x) => !/\bmale\b|\bman\b|\bboy\b|\bhunk\b/i.test(`${x.title} ${x.tags.join(' ')}`))
+        .map((x) => x.hdUrl || x.poster || x.thumbnail)
+    );
+    if (aiFemaleImgs.length > 0) {
+      const id = `gal-ai-female-p${page}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        galleries.push({
+          id,
+          title: `AI-Generated Fictional Female Characters (Set ${page})`,
+          details: `AI-Generated Female Characters • AI-Generated • Fictional Adults Only`,
+          date: '2026-11-28',
+          imageCount: aiFemaleImgs.length,
+          rating: 4.8,
+          coverPath: aiFemaleImgs[0],
+          images: aiFemaleImgs.slice(0, 12),
+          studio: { id: 'std-ai-female', name: 'AI Fictional Art Studio' },
+          tags: [{ id: 'cat-ai-f', name: 'AI-Generated Female Characters' }],
+        });
+      }
+    }
+
+    const aiMaleImgs = dedupeImages(
+      rgImagesAi.items
+        .filter((x) => /\bmale\b|\bman\b|\bhunk\b/i.test(`${x.title} ${x.tags.join(' ')}`))
+        .map((x) => x.hdUrl || x.poster || x.thumbnail)
+    );
+    if (aiMaleImgs.length > 0) {
+      const id = `gal-ai-male-p${page}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        galleries.push({
+          id,
+          title: `AI-Generated Fictional Male Characters (Set ${page})`,
+          details: `AI-Generated Male Characters • AI-Generated • Fictional Adults Only`,
+          date: '2026-11-28',
+          imageCount: aiMaleImgs.length,
+          rating: 4.7,
+          coverPath: aiMaleImgs[0],
+          images: aiMaleImgs.slice(0, 12),
+          studio: { id: 'std-ai-male', name: 'AI Fictional Art Studio' },
+          tags: [{ id: 'cat-ai-m', name: 'AI-Generated Male Characters' }],
+        });
+      }
+    }
+
+    // 7. Separated Hentai Illustrations (2D) vs 3D CGI Characters vs 3D CGI Artwork
+    const combinedIllustrationItems = [...rgImagesGeneral.items, ...rgImagesHentai3d.items].filter((x) =>
+      isIllustrationOr3D(`${x.title} ${x.tags.join(' ')}`)
+    );
+
+    const cgiItems = combinedIllustrationItems.filter((x) =>
+      /\b(3d|cgi|sfm|blender|unreal|daz|render)\b/i.test(`${x.title} ${x.tags.join(' ')}`)
+    );
+    const hentai2dItems = combinedIllustrationItems.filter(
+      (x) => !/\b(3d|cgi|sfm|blender|unreal|daz|render)\b/i.test(`${x.title} ${x.tags.join(' ')}`)
+    );
+
+    const hentai2dImgs = dedupeImages([
+      ...hentai2dItems.map((x) => x.hdUrl || x.poster || x.thumbnail),
+      ...hentaiScenes.scenes.flatMap((s) => s.images),
+    ]);
+    if (hentai2dImgs.length > 0) {
+      const id = `gal-hentai-illus-p${page}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        galleries.push({
+          id,
+          title: `Hentai 2D Illustrations & Anime CG (Set ${page})`,
+          details: `Hentai Illustrations • 2D Illustration • Source: RedGIFs & StashDB`,
           date: '2026-11-26',
-          imageCount: imgs.length,
-          rating: 4.8,
-          coverPath: imgs[0],
-          images: imgs,
-          studio: { id: 'std-rg-art', name: 'Community Digital Art' },
-          tags: [{ id: 'cat-hentai', name: 'Hentai & Anime CG' }],
+          imageCount: hentai2dImgs.length,
+          rating: 4.9,
+          coverPath: hentai2dImgs[0],
+          images: hentai2dImgs.slice(0, 16),
+          studio: { id: 'std-hentai-2d', name: '2D Illustration Archives' },
+          tags: [{ id: 'cat-hentai-2d', name: 'Hentai Illustrations' }],
         });
       }
     }
 
-    // 4. StashDB Hentai & VR Stills (only genuine StashDB image sets)
-    const hentaiImgs = dedupeImages(hentaiScenes.scenes.flatMap((s) => s.images).filter(Boolean));
-    if (hentaiImgs.length > 0) {
-      const id = `gal-hentai-cg-p${page}`;
+    const cgiCharImgs = dedupeImages(
+      cgiItems.slice(0, Math.ceil(cgiItems.length / 2)).map((x) => x.hdUrl || x.poster || x.thumbnail)
+    );
+    if (cgiCharImgs.length > 0) {
+      const id = `gal-3d-chars-p${page}`;
       if (!seenIds.has(id)) {
         seenIds.add(id);
         galleries.push({
           id,
-          title: 'Hentai & Adult Anime CG Artwork Collection',
-          details: `Source: StashDB Hentai Archives • ${hentaiImgs.length} indexed illustrations`,
-          date: '2026-11-24',
-          imageCount: hentaiImgs.length,
+          title: `3D CGI Character Models & Renders (Set ${page})`,
+          details: `3D CGI Characters • 3D CGI • SFM / Blender / Unreal Character Renders`,
+          date: '2026-11-26',
+          imageCount: cgiCharImgs.length,
           rating: 4.8,
-          coverPath: hentaiImgs[0],
-          images: hentaiImgs.slice(0, 12),
-          studio: { id: 'std-hentai-cg', name: 'StashDB Hentai Archives' },
-          tags: [{ id: 'cat-hentai', name: 'Hentai & Anime CG' }],
+          coverPath: cgiCharImgs[0],
+          images: cgiCharImgs.slice(0, 14),
+          studio: { id: 'std-3d-char', name: '3D Character Artists' },
+          tags: [{ id: 'cat-3d-char', name: '3D CGI Characters' }],
         });
       }
     }
 
+    const cgiArtImgs = dedupeImages(
+      cgiItems.slice(Math.ceil(cgiItems.length / 2)).map((x) => x.hdUrl || x.poster || x.thumbnail)
+    );
+    if (cgiArtImgs.length > 0) {
+      const id = `gal-3d-art-p${page}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        galleries.push({
+          id,
+          title: `3D CGI Scenes & Digital Artwork (Set ${page})`,
+          details: `3D CGI Artwork • 3D CGI • High-Resolution 3D Environments & Scenes`,
+          date: '2026-11-26',
+          imageCount: cgiArtImgs.length,
+          rating: 4.8,
+          coverPath: cgiArtImgs[0],
+          images: cgiArtImgs.slice(0, 14),
+          studio: { id: 'std-3d-art', name: '3D Artwork Collective' },
+          tags: [{ id: 'cat-3d-art', name: '3D CGI Artwork' }],
+        });
+      }
+    }
+
+    // 8. VR180 & VR360 Stills (StashDB VR)
     const vrImgs = dedupeImages(vrScenes.scenes.flatMap((s) => s.images).filter(Boolean));
     if (vrImgs.length > 0) {
       const id = `gal-vr-stills-p${page}`;
@@ -1763,33 +2124,41 @@ class StashBackendService {
         seenIds.add(id);
         galleries.push({
           id,
-          title: 'VR 180°/360° & Stereoscopic Stills',
-          details: `Source: StashDB VR Studios • ${vrImgs.length} VR production captures`,
+          title: 'VR180 & VR360 Stereoscopic Image Captures',
+          details: `VR180 & VR360 Images • VR Image • Source: StashDB VR Studios`,
           date: '2026-11-24',
           imageCount: vrImgs.length,
           rating: 4.9,
           coverPath: vrImgs[0],
           images: vrImgs.slice(0, 12),
           studio: { id: 'std-vr-stills', name: 'StashDB VR Studios' },
-          tags: [{ id: 'cat-vr', name: 'VR & 3D Stills' }],
+          tags: [{ id: 'cat-vr', name: 'VR180 & VR360 Images' }],
         });
       }
     }
 
     let out = galleries;
     if (category && category !== 'All') {
+      const lowerCat = category.toLowerCase();
       out = galleries.filter(
         (g) =>
-          g.details?.toLowerCase().includes(category.toLowerCase()) ||
-          g.tags?.some((t) => t.name.toLowerCase().includes(category.toLowerCase()))
+          g.details?.toLowerCase().includes(lowerCat) ||
+          g.title.toLowerCase().includes(lowerCat) ||
+          g.tags?.some((t) => t.name.toLowerCase().includes(lowerCat))
       );
     }
 
-    return {
+    const resultPayload = {
       galleries: out,
-      totalCount: Math.max(out.length, (rgImagesGeneral.total || 0) > 0 ? out.length + 12 : out.length),
+      totalCount: out.length,
       hasMore: rgImagesGeneral.items.length >= 12 || topFemales.performers.length >= 8,
     };
+
+    if (out.length > 0) {
+      this.galleryCache.set(cacheKey, { ts: Date.now(), data: resultPayload });
+    }
+
+    return resultPayload;
   }
 
   public async getRecommendations(params: {

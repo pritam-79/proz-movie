@@ -1,5 +1,5 @@
 /**
- * PROZ MOVIE v0.09.02 — RedGIFs Public v2 API Adapter (Zero Hardcoded Keys Required)
+ * PROZ MOVIE v0.09.04 — RedGIFs Public v2 API Adapter (Zero Hardcoded Keys Required)
  * Uses temporary anonymous public session tokens from https://api.redgifs.com/v2/auth/temporary
  * Provides genuine, playable MP4 streams (VR, 3D/Hentai, Adult Creators, Photo Galleries, Niches)
  * for consenting adults, ensuring VR/Galleries/Performers/Hentai remain rich across all deployments.
@@ -66,7 +66,7 @@ async function getTempToken(forceRefresh = false): Promise<string | null> {
   const p = (async () => {
     try {
       const res = await fetch(`${API_BASE}/auth/temporary`, {
-        headers: { Accept: 'application/json', 'User-Agent': 'PROZMovie/0.09.02' },
+        headers: { Accept: 'application/json', 'User-Agent': 'PROZMovie/0.09.04' },
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return null;
@@ -99,8 +99,8 @@ async function fetchRedGifsJson<T = any>(pathWithQuery: string): Promise<T | nul
   if (existing) return existing as Promise<T | null>;
 
   const p = (async (): Promise<T | null> => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const token = await getTempToken(attempt === 1);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const token = await getTempToken(attempt > 0);
       if (!token) return null;
 
       try {
@@ -108,17 +108,21 @@ async function fetchRedGifsJson<T = any>(pathWithQuery: string): Promise<T | nul
           headers: {
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
-            'User-Agent': 'PROZMovie/0.09.02',
+            'User-Agent': 'PROZMovie/0.09.04',
           },
           signal: AbortSignal.timeout(10000),
         });
-        if (res.status === 401 && attempt === 0) continue;
+        if ((res.status === 401 || res.status === 429 || res.status >= 500) && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+          continue;
+        }
         if (!res.ok) return null;
         const data = await res.json();
         responseCache.set(pathWithQuery, { data, ts: Date.now() });
         return data as T;
       } catch {
-        if (attempt === 1) return null;
+        if (attempt === 2) return null;
+        await new Promise((r) => setTimeout(r, 300));
       }
     }
     return null;
@@ -304,20 +308,35 @@ export async function fetchRedGifsCreatorProfile(username: string) {
 
   const user = userRes?.user || userRes;
   const media = mapRawGifs(gifsRes, 'video');
+  const fallbackItem = media.items[0];
+  const resolvedCreator = user?.username
+    ? {
+        username: String(user.username),
+        name: String(user.name || user.username),
+        description: user.description ? String(user.description) : undefined,
+        profileImageUrl: String(user.profileImageUrl || ''),
+        views: Number(user.views) || 0,
+        followers: Number(user.followers) || 0,
+        gifs: Number(user.publishedGifs || user.gifs) || media.items.length,
+        verified: Boolean(user.verified),
+        url: String(user.url || `https://www.redgifs.com/users/${user.username}`),
+      }
+    : fallbackItem
+    ? {
+        username: clean,
+        name: fallbackItem.displayName || clean,
+        description: fallbackItem.description,
+        profileImageUrl: fallbackItem.userAvatar || fallbackItem.poster || fallbackItem.thumbnail || '',
+        views: fallbackItem.views || 0,
+        followers: 0,
+        gifs: media.items.length,
+        verified: false,
+        url: `https://www.redgifs.com/users/${clean}`,
+      }
+    : null;
+
   return {
-    creator: user?.username
-      ? {
-          username: String(user.username),
-          name: String(user.name || user.username),
-          description: user.description ? String(user.description) : undefined,
-          profileImageUrl: String(user.profileImageUrl || ''),
-          views: Number(user.views) || 0,
-          followers: Number(user.followers) || 0,
-          gifs: Number(user.publishedGifs || user.gifs) || media.items.length,
-          verified: Boolean(user.verified),
-          url: String(user.url || `https://www.redgifs.com/users/${user.username}`),
-        }
-      : null,
+    creator: resolvedCreator,
     items: media.items,
   };
 }
